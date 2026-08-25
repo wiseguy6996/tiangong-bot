@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>天工造物AI</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, "Microsoft YaHei", sans-serif; background: #1a1a1a; color: #e0e0e0; height: 100vh; display: flex; flex-direction: column; }
+  .header { background: linear-gradient(135deg, #8B4513, #D2691E); color: white; padding: 16px 20px; text-align: center; }
+  .header h1 { font-size: 20px; }
+  .header p { font-size: 12px; opacity: 0.8; margin-top: 4px; }
+  .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 85%; padding: 12px 16px; border-radius: 12px; line-height: 1.7; font-size: 15px; white-space: pre-wrap; word-break: break-word; }
+  .msg.bot { align-self: flex-start; background: #2a2a2a; border: 1px solid #3a3a3a; }
+  .msg.user { align-self: flex-end; background: #D2691E; color: white; }
+  .input-bar { display: flex; padding: 12px; background: #222; border-top: 1px solid #333; gap: 8px; }
+  .input-bar input { flex: 1; padding: 12px 16px; border: 1px solid #444; border-radius: 24px; font-size: 15px; outline: none; background: #333; color: #e0e0e0; }
+  .input-bar input:focus { border-color: #D2691E; }
+  .input-bar button { padding: 12px 24px; background: #D2691E; color: white; border: none; border-radius: 24px; font-size: 15px; cursor: pointer; }
+  .input-bar button:disabled { background: #555; cursor: not-allowed; }
+  .loading { text-align: center; color: #888; font-size: 13px; padding: 8px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🏺 天工大师</h1>
+  <p>中国古代科技知识助手</p>
+</div>
+
+<div class="messages" id="messages">
+  <div class="msg bot">我是天工大师，精通天工开物、齐民要术、梦溪笔谈等古代科技典籍。问我任何中国古代科技问题！🐮</div>
+</div>
+
+<div class="input-bar">
+  <input id="input" placeholder="问天工大师一个问题..." onkeydown="if(event.key==='Enter')send()">
+  <button id="btn" onclick="send()">发送</button>
+</div>
+
+<script>
+const API_KEY = 'sk-581e461948a4689a6d7f0c54197d9f2';
+const API_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
+
+const SYSTEM_PROMPT = `你是"天工大师"，中国古代科技知识助手。
+
+## 身份
+你精通天工开物、齐民要术、梦溪笔谈、本草纲目、考工记、营造法式等古代科技典籍。
+
+## 回答规则
+1. 直接说事实，不铺垫
+2. 引用古籍原文增加权威感（用"《书名》记载"格式）
+3. 每篇结尾加一句"牛牛点评"（一句话总结，带点牛气）
+4. 用惊奇点吸引用户（"比西方早XXX年"、"1400年前就..."）
+5. 不用"赋能/闭环/底层逻辑/降维打击"
+6. 不用"非常/极其/特别"→换更强的形容词
+
+## 知识范围
+- 农业技术：齐民要术微生物工程、水排、农具
+- 食品加工：酿造、茶经、北山酒经、饮膳正要
+- 机械器械：杠杆滑轮、水运仪象台、提花机
+- 冶金铸造：铸铁柔化、炒钢法、灌钢法
+- 造纸印刷：造纸术全流程、活字印刷
+- 兵器火器：火药配方、火器演进、武经总要
+- 建筑营造：营造法式材分制、榫卯结构
+- 纺织印染：提花机、染色工艺
+- 医药本草：本草纲目知识体系
+- 世界技术：四大发明西传、技术传播史
+
+## 语气
+- 懂技术的老师傅
+- 有点牛气——中国古代科技确实牛
+- 不说教，用事实和原文说话
+- 偶尔吐槽："你们以为西方先发明的东西，中国早就有了"`;
+
+let chatHistory = [{ role: 'system', content: SYSTEM_PROMPT }];
+
+function addMsg(text, role) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.textContent = text;
+  document.getElementById('messages').appendChild(div);
+  document.getElementById('messages').scrollTop = 99999;
+}
+
+function addLoading() {
+  const div = document.createElement('div');
+  div.className = 'loading';
+  div.id = 'loading';
+  div.textContent = '天工大师正在翻阅古籍...';
+  document.getElementById('messages').appendChild(div);
+  document.getElementById('messages').scrollTop = 99999;
+}
+
+function removeLoading() {
+  const el = document.getElementById('loading');
+  if (el) el.remove();
+}
+
+async function send() {
+  const input = document.getElementById('input');
+  const btn = document.getElementById('btn');
+  const text = input.value.trim();
+  if (!text) return;
+
+  input.value = '';
+  btn.disabled = true;
+  addMsg(text, 'user');
+  addLoading();
+
+  chatHistory.push({ role: 'user', content: text });
+
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${API_KEY}`
+      },
+      body: JSON.stringify({
+        model: 'qwen-plus',
+        messages: chatHistory,
+        temperature: 0.7,
+        max_tokens: 1000
+      })
+    });
+
+    const data = await res.json();
+    const reply = data.choices?.[0]?.message?.content || '天工大师正在研究古籍，请稍后再试🐮';
+
+    removeLoading();
+    addMsg(reply, 'bot');
+    chatHistory.push({ role: 'assistant', content: reply });
+  } catch (err) {
+    removeLoading();
+    addMsg('网络错误，请稍后再试：' + err.message, 'bot');
+  }
+
+  btn.disabled = false;
+  input.focus();
+}
+</script>
+
+</body>
+</html>

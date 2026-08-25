@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>天工造物AI</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, "Microsoft YaHei", sans-serif; background: #1a1a2e; color: #eee; height: 100vh; display: flex; flex-direction: column; }
+  
+  .header { background: linear-gradient(135deg, #8B4513, #D2691E); color: white; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; }
+  .header h1 { font-size: 18px; }
+  .header .current-scientist { font-size: 13px; opacity: 0.9; }
+  
+  /* Scientist selector */
+  .scientist-bar { background: #16213e; padding: 8px 16px; display: flex; gap: 6px; overflow-x: auto; flex-shrink: 0; }
+  .scientist-bar::-webkit-scrollbar { height: 4px; }
+  .scientist-bar::-webkit-scrollbar-thumb { background: #D2691E; border-radius: 2px; }
+  .scientist-btn { flex-shrink: 0; padding: 6px 12px; background: #0f3460; border: 1px solid #1a1a4e; color: #ccc; border-radius: 16px; font-size: 12px; cursor: pointer; white-space: nowrap; transition: all 0.2s; }
+  .scientist-btn:hover { background: #D2691E; color: white; border-color: #D2691E; }
+  .scientist-btn.active { background: #D2691E; color: white; border-color: #D2691E; }
+  .scientist-btn .emoji { margin-right: 4px; }
+  
+  .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 85%; padding: 12px 16px; border-radius: 12px; line-height: 1.6; font-size: 14px; white-space: pre-wrap; word-break: break-word; animation: fadeIn 0.3s; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  .msg.bot { align-self: flex-start; background: #16213e; border: 1px solid #1a1a4e; }
+  .msg.user { align-self: flex-end; background: #D2691E; color: white; }
+  .msg.welcome { align-self: center; max-width: 90%; background: #0f3460; border: 1px solid #1a1a4e; text-align: center; font-size: 13px; }
+  
+  .input-bar { display: flex; padding: 12px; background: #16213e; border-top: 1px solid #1a1a4e; gap: 8px; }
+  .input-bar input { flex: 1; padding: 12px 16px; border: 1px solid #1a1a4e; border-radius: 24px; font-size: 15px; outline: none; background: #0f3460; color: #eee; }
+  .input-bar input:focus { border-color: #D2691E; }
+  .input-bar input::placeholder { color: #666; }
+  .input-bar button { padding: 12px 24px; background: #D2691E; color: white; border: none; border-radius: 24px; font-size: 15px; cursor: pointer; transition: background 0.2s; }
+  .input-bar button:hover { background: #b8551a; }
+  .input-bar button:disabled { background: #555; cursor: not-allowed; }
+  
+  .loading { text-align: center; color: #888; font-size: 13px; padding: 8px; }
+  .loading .dots::after { content: ''; animation: dots 1.5s infinite; }
+  @keyframes dots { 0%, 20% { content: '.'; } 40% { content: '..'; } 60% { content: '...'; } 100% { content: ''; } }
+  
+  .quick-questions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; background: #16213e; }
+  .quick-btn { padding: 6px 12px; background: #0f3460; border: 1px solid #1a1a4e; color: #aaa; border-radius: 12px; font-size: 11px; cursor: pointer; transition: all 0.2s; }
+  .quick-btn:hover { background: #D2691E; color: white; border-color: #D2691E; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🏭 天工造物AI</h1>
+  <div class="current-scientist" id="currentScientist">通用模式</div>
+</div>
+
+<div class="scientist-bar" id="scientistBar"></div>
+
+<div class="quick-questions" id="quickQuestions"></div>
+
+<div class="messages" id="messages">
+  <div class="msg welcome">
+    🏭 天工造物AI<br>
+    选择一位古代科学家，开始对话<br>
+    或直接问任何中国古代科技问题
+  </div>
+</div>
+
+<div class="input-bar">
+  <input id="input" placeholder="问天工造物AI一个问题..." onkeydown="if(event.key==='Enter')send()">
+  <button id="btn" onclick="send()">发送</button>
+</div>
+
+<script>
+const API_BASE = window.location.origin;
+let currentScientist = null;
+let scientists = [];
+
+// 快捷问题
+const QUICK_QUESTIONS = {
+  '通用': ['中国古代四大发明是怎么西传的？', '中国古代最牛的黑科技是什么？', '中国古代有没有像牛顿这样的大科学家？'],
+  'default': ['你最大的成就是什么？', '你的XXX是怎么做的？', '你和其他科学家有什么不同？']
+};
+
+// 加载科学家列表
+async function loadScientists() {
+  try {
+    const res = await fetch(`${API_BASE}/api/scientists`);
+    const data = await res.json();
+    scientists = data.scientists || [];
+    renderScientistBar();
+  } catch (e) {
+    console.error('加载科学家列表失败', e);
+    // 降级：硬编码列表
+    scientists = [
+      { name: '墨子', emoji: '⚔️', era: '战国', desc: '光学力学先驱' },
+      { name: '鲁班', emoji: '🪚', era: '春秋', desc: '木工祖师' },
+      { name: '张衡', emoji: '🌍', era: '东汉', desc: '地动仪发明者' },
+      { name: '蔡伦', emoji: '📜', era: '东汉', desc: '造纸术改进者' },
+      { name: '马钧', emoji: '⚙️', era: '三国', desc: '指南车发明者' },
+      { name: '郦道元', emoji: '🏞️', era: '北魏', desc: '《水经注》作者' },
+      { name: '贾思勰', emoji: '🌾', era: '北魏', desc: '《齐民要术》作者' },
+      { name: '祖冲之', emoji: '🔢', era: '南朝', desc: '圆周率大师' },
+      { name: '陆羽', emoji: '🍵', era: '唐', desc: '茶圣' },
+      { name: '毕昇', emoji: '📖', era: '北宋', desc: '活字印刷发明者' },
+      { name: '沈括', emoji: '🧲', era: '北宋', desc: '《梦溪笔谈》作者' },
+      { name: '苏颂', emoji: '🕰️', era: '北宋', desc: '水运仪象台设计者' },
+      { name: '李诫', emoji: '🏗️', era: '北宋', desc: '《营造法式》作者' },
+      { name: '秦九韶', emoji: '📐', era: '南宋', desc: '数学家' },
+      { name: '郭守敬', emoji: '🔭', era: '元', desc: '天文大师' },
+      { name: '宋应星', emoji: '🏭', era: '明末', desc: '《天工开物》作者' },
+      { name: '李时珍', emoji: '🌿', era: '明', desc: '药圣' },
+      { name: '徐光启', emoji: '🌍', era: '明末', desc: '《农政全书》作者' },
+      { name: '王徵', emoji: '🔧', era: '明', desc: '《奇器图说》作者' },
+    ];
+    renderScientistBar();
+  }
+}
+
+function renderScientistBar() {
+  const bar = document.getElementById('scientistBar');
+  let html = '<div class="scientist-btn active" onclick="selectScientist(null)"><span class="emoji">🌐</span>通用</div>';
+  scientists.forEach(s => {
+    html += `<div class="scientist-btn" onclick="selectScientist('${s.name}')" data-name="${s.name}"><span class="emoji">${s.emoji}</span>${s.name}</div>`;
+  });
+  bar.innerHTML = html;
+}
+
+function selectScientist(name) {
+  currentScientist = name;
+  document.getElementById('currentScientist').textContent = name || '通用模式';
+  
+  // 更新按钮状态
+  document.querySelectorAll('.scientist-btn').forEach(btn => {
+    btn.classList.remove('active');
+    if (name === null && btn.dataset.name === undefined) btn.classList.add('active');
+    if (btn.dataset.name === name) btn.classList.add('active');
+  });
+  
+  // 更新快捷问题
+  updateQuickQuestions(name);
+  
+  // 清空聊天
+  document.getElementById('messages').innerHTML = '';
+  addMsg(name ? `我是${name}，${scientists.find(s => s.name === name)?.desc || '古代科学家'}。问我任何问题！🐮` : '我是天工造物AI，精通中国古代科技。问我任何问题！🐮', 'bot');
+}
+
+function updateQuickQuestions(name) {
+  const container = document.getElementById('quickQuestions');
+  const questions = QUICK_QUESTIONS[name] || QUICK_QUESTIONS['default'];
+  container.innerHTML = questions.map(q => `<div class="quick-btn" onclick="quickAsk('${q}')">${q}</div>`).join('');
+}
+
+function quickAsk(text) {
+  document.getElementById('input').value = text;
+  send();
+}
+
+function addMsg(text, role) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.textContent = text;
+  document.getElementById('messages').appendChild(div);
+  document.getElementById('messages').scrollTop = 99999;
+}
+
+function addLoading() {
+  const div = document.createElement('div');
+  div.className = 'loading';
+  div.id = 'loading';
+  div.innerHTML = `${currentScientist || '天工造物AI'}正在翻阅古籍<span class="dots"></span>`;
+  document.getElementById('messages').appendChild(div);
+  document.getElementById('messages').scrollTop = 99999;
+}
+
+function removeLoading() {
+  const el = document.getElementById('loading');
+  if (el) el.remove();
+}
+
+async function send() {
+  const input = document.getElementById('input');
+  const btn = document.getElementById('btn');
+  const text = input.value.trim();
+  if (!text) return;
+
+  input.value = '';
+  btn.disabled = true;
+  addMsg(text, 'user');
+  addLoading();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text, scientist: currentScientist })
+    });
+    const data = await res.json();
+    removeLoading();
+    addMsg(data.reply || '出了点问题，再试试🐮', 'bot');
+  } catch (e) {
+    removeLoading();
+    addMsg('网络连接失败，请检查服务是否启动🐮', 'bot');
+  }
+  
+  btn.disabled = false;
+  input.focus();
+}
+
+// 初始化
+loadScientists();
+updateQuickQuestions(null);
+</script>
+</body>
+</html>
